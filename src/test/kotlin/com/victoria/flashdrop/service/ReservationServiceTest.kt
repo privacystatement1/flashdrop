@@ -1000,6 +1000,382 @@ class ReservationServiceTest {
         }
     }
 
+    @Test
+    fun `should successfully confirm valid held reservation`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        // When
+        val result = reservationService.confirmReservation(reservation.id)
+
+        // Then
+        assertThat(result).isTrue()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.CONFIRMED)
+
+        assertThat(event.availableTickets).isEqualTo(7)
+
+        verify(exactly = 1) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+
+        confirmVerified(reservationRepository, eventRepository)
+    }
+
+    @Test
+    fun `should throw not found when confirming nonexistent reservation`() {
+        // Given
+        val reservationId = UUID.randomUUID()
+
+        every {
+            reservationRepository.findByIdForUpdate(reservationId)
+        } returns null
+
+        // When
+        val exception = assertThrows<ResponseStatusException> {
+            reservationService.confirmReservation(reservationId)
+        }
+
+        // Then
+        assertThat(exception.statusCode)
+            .isEqualTo(HttpStatus.NOT_FOUND)
+
+        assertThat(exception.reason)
+            .isEqualTo("Reservation does not exist")
+
+        verify(exactly = 1) {
+            reservationRepository.findByIdForUpdate(reservationId)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = ReservationStatus::class,
+        names = ["HELD", "CONFIRMED"],
+        mode = EnumSource.Mode.EXCLUDE
+    )
+    fun `should not confirm reservation that is not held`(
+        status: ReservationStatus
+    ) {
+        // Given
+        val availableTickets =
+            if (status == ReservationStatus.CONFIRMED) 7 else 10
+
+        val event = createEvent(
+            availableTickets = availableTickets
+        )
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3,
+            status = status
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        // When
+        val result = reservationService.confirmReservation(reservation.id)
+
+        // Then
+        assertThat(result).isFalse()
+
+        assertThat(reservation.status).isEqualTo(status)
+
+        assertThat(event.availableTickets)
+            .isEqualTo(availableTickets)
+
+        verify(exactly = 1) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+    }
+
+    @Test
+    fun `should not confirm held reservation past expiration deadline`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3,
+            expiresAt = Instant.now().minus(5, ChronoUnit.MINUTES)
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        // When
+        val result = reservationService.confirmReservation(reservation.id)
+
+        // Then
+        assertThat(result).isFalse()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.HELD)
+
+        assertThat(event.availableTickets).isEqualTo(7)
+
+        verify(exactly = 1) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+    }
+
+    @Test
+    fun `should only confirm reservation once when confirmation is repeated`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        // When
+        val firstAttempt =
+            reservationService.confirmReservation(reservation.id)
+
+        val secondAttempt =
+            reservationService.confirmReservation(reservation.id)
+
+        val thirdAttempt =
+            reservationService.confirmReservation(reservation.id)
+
+        // Then
+        assertThat(firstAttempt).isTrue()
+        assertThat(secondAttempt).isTrue()
+        assertThat(thirdAttempt).isTrue()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.CONFIRMED)
+
+        assertThat(event.availableTickets).isEqualTo(7)
+
+        verify(exactly = 3) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+    }
+
+    @Test
+    fun `should not restore tickets when confirmed reservation is subsequently expired`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        // When
+        val confirmed =
+            reservationService.confirmReservation(reservation.id)
+
+        // Simulate the original hold deadline passing.
+        reservation.expiresAt =
+            Instant.now().minus(5, ChronoUnit.MINUTES)
+
+        val expired =
+            reservationService.expireReservation(reservation.id)
+
+        // Then
+        assertThat(confirmed).isTrue()
+        assertThat(expired).isFalse()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.CONFIRMED)
+
+        assertThat(event.availableTickets).isEqualTo(7)
+
+        verify(exactly = 2) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+    }
+
+    @Test
+    fun `should not restore tickets when confirmed reservation is subsequently cancelled`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        // When
+        val confirmed =
+            reservationService.confirmReservation(reservation.id)
+
+        val cancelled =
+            reservationService.cancelReservation(reservation.id)
+
+        // Then
+        assertThat(confirmed).isTrue()
+        assertThat(cancelled).isFalse()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.CONFIRMED)
+
+        assertThat(event.availableTickets).isEqualTo(7)
+
+        verify(exactly = 2) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify {
+            eventRepository wasNot Called
+        }
+    }
+
+    @Test
+    fun `should not confirm reservation after it has been cancelled`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        every {
+            eventRepository.findByIdForUpdate(event.id)
+        } returns event
+
+        // When
+        val cancelled =
+            reservationService.cancelReservation(reservation.id)
+
+        val confirmed =
+            reservationService.confirmReservation(reservation.id)
+
+        // Then
+        assertThat(cancelled).isTrue()
+        assertThat(confirmed).isFalse()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.CANCELLED)
+
+        assertThat(event.availableTickets).isEqualTo(10)
+
+        verify(exactly = 2) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify(exactly = 1) {
+            eventRepository.findByIdForUpdate(event.id)
+        }
+    }
+
+    @Test
+    fun `should not confirm reservation after it has expired`() {
+        // Given
+        val event = createEvent(availableTickets = 7)
+
+        val reservation = createConfirmationTestReservation(
+            event = event,
+            quantity = 3,
+            expiresAt = Instant.now().minus(5, ChronoUnit.MINUTES)
+        )
+
+        every {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        } returns reservation
+
+        every {
+            eventRepository.findByIdForUpdate(event.id)
+        } returns event
+
+        // When
+        val expired =
+            reservationService.expireReservation(reservation.id)
+
+        val confirmed =
+            reservationService.confirmReservation(reservation.id)
+
+        // Then
+        assertThat(expired).isTrue()
+        assertThat(confirmed).isFalse()
+
+        assertThat(reservation.status)
+            .isEqualTo(ReservationStatus.EXPIRED)
+
+        assertThat(event.availableTickets).isEqualTo(10)
+
+        verify(exactly = 2) {
+            reservationRepository.findByIdForUpdate(reservation.id)
+        }
+
+        verify(exactly = 1) {
+            eventRepository.findByIdForUpdate(event.id)
+        }
+    }
+
+    private fun createConfirmationTestReservation(
+        event: Event,
+        quantity: Int = 3,
+        status: ReservationStatus = ReservationStatus.HELD,
+        expiresAt: Instant = Instant.now()
+            .plus(15, ChronoUnit.MINUTES)
+    ): Reservation {
+
+        return Reservation(
+            event = event,
+            quantity = quantity,
+            status = status,
+            expiresAt = expiresAt
+        )
+    }
+
     private fun createCancellationTestReservation(
         event: Event,
         quantity: Int = 3,

@@ -131,7 +131,16 @@ class ReservationService(
                 "Reservation does not exist"
             )
 
+        // Confirmation has already succeeded.
+        if (reservation.status == ReservationStatus.CONFIRMED) {
+            return true
+        }
+
         if (reservation.status != ReservationStatus.HELD) {
+            return false
+        }
+
+        if (!reservation.expiresAt.isAfter(Instant.now())) {
             return false
         }
 
