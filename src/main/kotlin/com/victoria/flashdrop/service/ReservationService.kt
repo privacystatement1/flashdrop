@@ -120,4 +120,32 @@ class ReservationService(
 
         return true
     }
+
+    @Transactional
+    fun confirmReservation(reservationId: UUID): Boolean {
+
+        val reservation = reservationRepository
+            .findByIdForUpdate(reservationId)
+            ?: throw ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Reservation does not exist"
+            )
+
+        // Confirmation has already succeeded.
+        if (reservation.status == ReservationStatus.CONFIRMED) {
+            return true
+        }
+
+        if (reservation.status != ReservationStatus.HELD) {
+            return false
+        }
+
+        if (!reservation.expiresAt.isAfter(Instant.now())) {
+            return false
+        }
+
+        reservation.status = ReservationStatus.CONFIRMED
+
+        return true
+    }
 }
