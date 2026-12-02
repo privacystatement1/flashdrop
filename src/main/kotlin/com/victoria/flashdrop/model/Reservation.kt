@@ -41,6 +41,9 @@ class Reservation(
     @Column(name = "expires_at", nullable = false)
     var expiresAt: Instant,
 
+    @Column(name = "created_by_user_id", nullable = false)
+    var createdBy: UUID,
+
 ) {
     @field:Generated(event = [EventType.INSERT])
     @Column(

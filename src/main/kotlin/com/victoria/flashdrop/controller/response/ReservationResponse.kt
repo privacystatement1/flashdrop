@@ -9,5 +9,6 @@ data class ReservationResponse(
     val quantity: Int,
     val status: String,
     val expiresAt: Instant,
-    val createdAt: Instant
+    val createdAt: Instant,
+    val createdBy: UUID,
 )

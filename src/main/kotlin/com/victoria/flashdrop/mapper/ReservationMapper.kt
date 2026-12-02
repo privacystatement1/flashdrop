@@ -7,13 +7,15 @@ import com.victoria.flashdrop.model.Reservation
 import com.victoria.flashdrop.model.ReservationStatus
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 
-fun CreateReservationRequest.toEntity(event: Event): Reservation =
+fun CreateReservationRequest.toEntity(event: Event, userId: UUID): Reservation =
     Reservation(
         event = event,
         quantity = quantity,
         status = ReservationStatus.HELD,
-        expiresAt = Instant.now().plus(5, ChronoUnit.MINUTES)
+        expiresAt = Instant.now().plus(5, ChronoUnit.MINUTES),
+        createdBy = userId
     )
 
 fun Reservation.toResponse(): ReservationResponse =
@@ -25,5 +27,6 @@ fun Reservation.toResponse(): ReservationResponse =
         expiresAt = expiresAt,
         createdAt = checkNotNull(createdAt) {
             "Reservation createdAt has not been loaded"
-        }
+        },
+        createdBy = createdBy
     )
