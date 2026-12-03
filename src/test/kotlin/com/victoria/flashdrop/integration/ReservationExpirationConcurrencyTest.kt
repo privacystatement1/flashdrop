@@ -6,7 +6,10 @@ import com.victoria.flashdrop.model.EventRepository
 import com.victoria.flashdrop.model.Reservation
 import com.victoria.flashdrop.model.ReservationRepository
 import com.victoria.flashdrop.model.ReservationStatus
+import com.victoria.flashdrop.model.User
+import com.victoria.flashdrop.model.UserRepository
 import com.victoria.flashdrop.service.ReservationService
+import com.victoria.flashdrop.service.TokenService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -37,6 +40,12 @@ class ReservationExpirationIntegrationTest : AbstractIntegrationTest() {
 
     @Autowired
     private lateinit var transactionManager: PlatformTransactionManager
+
+    @Autowired
+    private lateinit var userRepository: UserRepository
+
+    @Autowired
+    private lateinit var tokenService: TokenService
 
     // --------------------------------------------------
     // Basic reservation expiration
@@ -469,7 +478,8 @@ class ReservationExpirationIntegrationTest : AbstractIntegrationTest() {
                         CreateReservationRequest(
                             eventId = event.id,
                             quantity = 1
-                        )
+                        ),
+                        userId = createUser().id
                     )
 
                     response.quantity == 1 &&
@@ -679,12 +689,22 @@ class ReservationExpirationIntegrationTest : AbstractIntegrationTest() {
         )
     }
 
+    private fun createUser(): User {
+        return userRepository.saveAndFlush(
+            User(
+                email = UUID.randomUUID().toString(),
+                passwordHash = UUID.randomUUID().toString(),
+            )
+        )
+    }
+
     private fun createReservation(
         event: Event,
         quantity: Int,
         status: ReservationStatus = ReservationStatus.HELD,
         expiresAt: Instant = Instant.now()
-            .minus(5, ChronoUnit.MINUTES)
+            .minus(5, ChronoUnit.MINUTES),
+        user: User = createUser(),
     ): Reservation {
 
         return reservationRepository.saveAndFlush(
@@ -692,7 +712,8 @@ class ReservationExpirationIntegrationTest : AbstractIntegrationTest() {
                 event = event,
                 quantity = quantity,
                 status = status,
-                expiresAt = expiresAt
+                expiresAt = expiresAt,
+                createdBy = user.id
             )
         )
     }

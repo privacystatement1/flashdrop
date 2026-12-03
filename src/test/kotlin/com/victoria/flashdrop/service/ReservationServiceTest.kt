@@ -44,6 +44,7 @@ class ReservationServiceTest {
     fun `should successfully reserve one ticket`() {
         // Given
         val event = createEvent(availableTickets = 10)
+        val userId = UUID.randomUUID()
 
         val request = CreateReservationRequest(
             eventId = event.id,
@@ -57,13 +58,14 @@ class ReservationServiceTest {
         mockReservationSave()
 
         // When
-        val response = reservationService.createReservation(request)
+        val response = reservationService.createReservation(request, userId = userId)
 
         // Then
         assertThat(response.eventId).isEqualTo(event.id)
         assertThat(response.quantity).isEqualTo(1)
         assertThat(response.status).isEqualTo("HELD")
         assertThat(event.availableTickets).isEqualTo(9)
+        assertThat(response.createdBy).isEqualTo(userId)
 
         verify(exactly = 1) {
             eventRepository.findByIdForUpdate(event.id)
@@ -84,6 +86,7 @@ class ReservationServiceTest {
     fun `should successfully reserve multiple tickets`() {
         // Given
         val event = createEvent(availableTickets = 10)
+        val userId = UUID.randomUUID()
 
         val request = CreateReservationRequest(
             eventId = event.id,
@@ -97,7 +100,7 @@ class ReservationServiceTest {
         mockReservationSave()
 
         // When
-        val response = reservationService.createReservation(request)
+        val response = reservationService.createReservation(request, userId = userId)
 
         // Then
         assertThat(response.quantity).isEqualTo(3)
@@ -112,6 +115,7 @@ class ReservationServiceTest {
     fun `should successfully reserve all remaining tickets`() {
         // Given
         val event = createEvent(availableTickets = 3)
+        val userId = UUID.randomUUID()
 
         val request = CreateReservationRequest(
             eventId = event.id,
@@ -125,7 +129,7 @@ class ReservationServiceTest {
         mockReservationSave()
 
         // When
-        val response = reservationService.createReservation(request)
+        val response = reservationService.createReservation(request, userId)
 
         // Then
         assertThat(response.quantity).isEqualTo(3)
@@ -140,6 +144,7 @@ class ReservationServiceTest {
     fun `should allow the maximum reservation quantity of five`() {
         // Given
         val event = createEvent(availableTickets = 10)
+        val userId = UUID.randomUUID()
 
         val request = CreateReservationRequest(
             eventId = event.id,
@@ -153,7 +158,7 @@ class ReservationServiceTest {
         mockReservationSave()
 
         // When
-        val response = reservationService.createReservation(request)
+        val response = reservationService.createReservation(request, userId)
 
         // Then
         assertThat(response.quantity).isEqualTo(5)
@@ -177,9 +182,11 @@ class ReservationServiceTest {
             quantity = quantity
         )
 
+        val userId = UUID.randomUUID()
+
         // When
         val exception = assertThrows<ResponseStatusException> {
-            reservationService.createReservation(request)
+            reservationService.createReservation(request, userId)
         }
 
         // Then
@@ -201,6 +208,7 @@ class ReservationServiceTest {
     fun `should throw not found when event does not exist`() {
         // Given
         val eventId = UUID.randomUUID()
+        val userId = UUID.randomUUID()
 
         val request = CreateReservationRequest(
             eventId = eventId,
@@ -213,7 +221,7 @@ class ReservationServiceTest {
 
         // When
         val exception = assertThrows<ResponseStatusException> {
-            reservationService.createReservation(request)
+            reservationService.createReservation(request, userId)
         }
 
         // Then
@@ -238,6 +246,8 @@ class ReservationServiceTest {
     fun `should throw conflict when requested quantity exceeds available tickets`() {
         // Given
         val event = createEvent(availableTickets = 2)
+        val userId = UUID.randomUUID()
+
 
         val request = CreateReservationRequest(
             eventId = event.id,
@@ -250,7 +260,7 @@ class ReservationServiceTest {
 
         // When
         val exception = assertThrows<ResponseStatusException> {
-            reservationService.createReservation(request)
+            reservationService.createReservation(request, userId)
         }
 
         // Then
@@ -275,6 +285,8 @@ class ReservationServiceTest {
     fun `should throw conflict when event is sold out`() {
         // Given
         val event = createEvent(availableTickets = 0)
+        val userId = UUID.randomUUID()
+
 
         val request = CreateReservationRequest(
             eventId = event.id,
@@ -287,7 +299,7 @@ class ReservationServiceTest {
 
         // When
         val exception = assertThrows<ResponseStatusException> {
-            reservationService.createReservation(request)
+            reservationService.createReservation(request, userId)
         }
 
         // Then
@@ -377,14 +389,16 @@ class ReservationServiceTest {
 
     private fun createReservation(
         event: Event,
-        quantity: Int = 1
+        quantity: Int = 1,
+        userId: UUID = UUID.randomUUID(),
     ): Reservation {
 
         val reservation = Reservation(
             event = event,
             quantity = quantity,
             status = ReservationStatus.HELD,
-            expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES)
+            expiresAt = Instant.now().plus(15, ChronoUnit.MINUTES),
+            createdBy = userId,
         )
 
         ReflectionTestUtils.setField(
@@ -631,14 +645,17 @@ class ReservationServiceTest {
         quantity: Int = 3,
         status: ReservationStatus = ReservationStatus.HELD,
         expiresAt: Instant = Instant.now()
-            .minus(5, ChronoUnit.MINUTES)
+            .minus(5, ChronoUnit.MINUTES),
+        createdBy: UUID = UUID.randomUUID()
     ): Reservation {
+
 
         return Reservation(
             event = event,
             quantity = quantity,
             status = status,
-            expiresAt = expiresAt
+            expiresAt = expiresAt,
+            createdBy = createdBy,
         )
     }
 
@@ -1365,14 +1382,16 @@ class ReservationServiceTest {
         quantity: Int = 3,
         status: ReservationStatus = ReservationStatus.HELD,
         expiresAt: Instant = Instant.now()
-            .plus(15, ChronoUnit.MINUTES)
+            .plus(15, ChronoUnit.MINUTES),
+        createdBy: UUID = UUID.randomUUID()
     ): Reservation {
 
         return Reservation(
             event = event,
             quantity = quantity,
             status = status,
-            expiresAt = expiresAt
+            expiresAt = expiresAt,
+            createdBy = createdBy,
         )
     }
 
@@ -1381,14 +1400,16 @@ class ReservationServiceTest {
         quantity: Int = 3,
         status: ReservationStatus = ReservationStatus.HELD,
         expiresAt: Instant = Instant.now()
-            .plus(15, ChronoUnit.MINUTES)
+            .plus(15, ChronoUnit.MINUTES),
+        createdBy: UUID = UUID.randomUUID(),
     ): Reservation {
 
         return Reservation(
             event = event,
             quantity = quantity,
             status = status,
-            expiresAt = expiresAt
+            expiresAt = expiresAt,
+            createdBy = createdBy,
         )
     }
 }

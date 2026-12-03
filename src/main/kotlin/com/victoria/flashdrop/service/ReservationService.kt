@@ -33,7 +33,7 @@ class ReservationService(
 
 
     @Transactional
-    fun createReservation(reservationRequest: CreateReservationRequest): ReservationResponse {
+    fun createReservation(reservationRequest: CreateReservationRequest, userId: UUID): ReservationResponse {
         if (reservationRequest.quantity !in 1..5) {
             throw ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
@@ -47,7 +47,7 @@ class ReservationService(
             "Event does not exist"
         )
 
-        val reservation = reservationRequest.toEntity(event)
+        val reservation = reservationRequest.toEntity(event, userId)
         val savedReservation: Reservation?
 
         if (event.availableTickets >= reservation.quantity) {

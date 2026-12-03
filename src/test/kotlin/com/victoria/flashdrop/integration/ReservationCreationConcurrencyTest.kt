@@ -3,6 +3,9 @@ package com.victoria.flashdrop.integration
 import com.victoria.flashdrop.controller.request.CreateReservationRequest
 import com.victoria.flashdrop.model.Event
 import com.victoria.flashdrop.model.EventRepository
+import com.victoria.flashdrop.model.User
+import com.victoria.flashdrop.model.UserRepository
+import com.victoria.flashdrop.service.TokenService
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -24,6 +27,12 @@ class ReservationCreationConcurrencyTest : AbstractIntegrationTest() {
     private lateinit var eventRepository: EventRepository
 
     @Autowired
+    private lateinit var userRepository: UserRepository
+
+    @Autowired
+    private lateinit var tokenService: TokenService
+
+    @Autowired
     private lateinit var restTestClient: RestTestClient
 
     @Autowired
@@ -33,10 +42,12 @@ class ReservationCreationConcurrencyTest : AbstractIntegrationTest() {
     fun `only one of 100 concurrent requests succeeds with one available ticket`() {
 
         val event = createEvent(availableTickets = 1)
+        val user = createUser()
 
         val responses = reserveConcurrently(
             eventId = event.id,
-            requestCount = 100
+            requestCount = 100,
+            userId = user.id
         )
 
         assertReservationResults(
@@ -51,10 +62,12 @@ class ReservationCreationConcurrencyTest : AbstractIntegrationTest() {
     fun `only ten of 20 concurrent requests succeed with ten available tickets`() {
 
         val event = createEvent(availableTickets = 10)
+        val user = createUser()
 
         val responses = reserveConcurrently(
             eventId = event.id,
-            requestCount = 20
+            requestCount = 20,
+            userId = user.id
         )
 
         assertReservationResults(
@@ -79,11 +92,21 @@ class ReservationCreationConcurrencyTest : AbstractIntegrationTest() {
         )
     }
 
+    private fun createUser(): User {
+        return userRepository.saveAndFlush(
+          User(
+              email = UUID.randomUUID().toString(),
+              passwordHash = UUID.randomUUID().toString(),
+          )
+        )
+    }
+
     private fun reserveConcurrently(
         eventId: UUID,
-        requestCount: Int
+        requestCount: Int,
+        userId: UUID
     ): List<EntityExchangeResult<ByteArray>> {
-
+        val token = tokenService.issueToken(userId)
         val executor = Executors.newFixedThreadPool(requestCount)
 
         val readyLatch = CountDownLatch(requestCount)
@@ -109,6 +132,7 @@ class ReservationCreationConcurrencyTest : AbstractIntegrationTest() {
                     restTestClient.post()
                         .uri("/reservations")
                         .contentType(MediaType.APPLICATION_JSON)
+                        .header("Authorization", "Bearer $token")
                         .body(request)
                         .exchange()
                         .expectBody()
